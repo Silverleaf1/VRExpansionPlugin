@@ -8146,7 +8146,7 @@ void UGripMotionControllerComponent::GetControllerDeviceID(FXRDeviceId & DeviceI
 
 FExpandedLateUpdateManager::FExpandedLateUpdateManager()
 	: LateUpdateGameWriteIndex(0)
-	, LateUpdateRenderReadIndex(0)
+	, LateUpdateRenderReadIndex(1)
 {
 }
 
@@ -8178,13 +8178,15 @@ void FExpandedLateUpdateManager::Setup(const FTransform& ParentToWorld, UGripMot
 	UpdateStates[LateUpdateGameWriteIndex].bSkip = bSkipLateUpdate;
 	++UpdateStates[LateUpdateGameWriteIndex].TrackingNumber;
 
-	int32 NextFrameRenderReadIndex = LateUpdateGameWriteIndex;
-	LateUpdateGameWriteIndex = 1 - LateUpdateGameWriteIndex;
-
-	ENQUEUE_RENDER_COMMAND(UpdateLateUpdateRenderReadIndexCommand)(
-		[NextFrameRenderReadIndex, this](FRHICommandListImmediate& RHICmdList)
+	// A mirror can submit several view families before the render thread
+	// consumes the first. Alternating two shared maps lets Setup reset a map
+	// that Apply_RenderThread is still iterating. Keep slot 0 game-thread-only
+	// and slot 1 render-thread-only; the queued command owns each submission.
+	FLateUpdateState SubmittedState = MoveTemp(UpdateStates[LateUpdateGameWriteIndex]);
+	ENQUEUE_RENDER_COMMAND(PublishGripLateUpdateState)(
+		[this, State = MoveTemp(SubmittedState)](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			LateUpdateRenderReadIndex = NextFrameRenderReadIndex;
+			UpdateStates[LateUpdateRenderReadIndex] = MoveTemp(State);
 		});
 
 }
