@@ -8281,18 +8281,16 @@ void FExpandedLateUpdateManager::CacheSceneInfo(USceneComponent* Component)
 
 void FExpandedLateUpdateManager::GatherLateUpdatePrimitives(USceneComponent* ParentComponent)
 {
-	CacheSceneInfo(ParentComponent);
-	TArray<USceneComponent*> DirectComponents;
+	// Absolute transforms intentionally leave the tracked parent's coordinate
+	// frame (for example, a gripped item's world-space surface preview). Neither
+	// that component nor descendants inheriting its frame may receive the hand's
+	// late-update transform. Do not flatten the hierarchy across this boundary.
+	if (!ParentComponent || ParentComponent->IsUsingAbsoluteLocation() || ParentComponent->IsUsingAbsoluteRotation())
+		return;
 
-	// Std late updates
-	ParentComponent->GetChildrenComponents(true, DirectComponents);
-	for (USceneComponent* Component : DirectComponents)
-	{
-		if (Component != nullptr)
-		{
-			CacheSceneInfo(Component);
-		}
-	}
+	CacheSceneInfo(ParentComponent);
+	for (USceneComponent* Component : ParentComponent->GetAttachChildren())
+		GatherLateUpdatePrimitives(Component);
 }
 
 void FExpandedLateUpdateManager::ProcessGripArrayLateUpdatePrimitives(UGripMotionControllerComponent * MotionControllerComponent, TArray<FBPActorGripInformation> & GripArray)
